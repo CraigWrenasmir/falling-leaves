@@ -1,0 +1,7 @@
+.DS_Store
+.vscode/
+*.log
+*.webm
+*.mov
+*.mp4
+node_modules/

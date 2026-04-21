@@ -1,0 +1,1902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FALLING // falling-leaves overlay sandpit</title>
+<meta name="description" content="A browser tool for generating falling leaves, geometric shapes, and retro CRT particle overlays for video editing. Free, no signup, client-side only.">
+<meta name="author" content="Craig Smith">
+
+<!-- Open Graph -->
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://craigwrenasmir.github.io/falling-leaves/">
+<meta property="og:title" content="FALLING — retro overlay sandpit">
+<meta property="og:description" content="Design falling-particle overlays in the browser (leaves, geometric shapes, CRT palettes), record with alpha, composite over your video with ffmpeg.">
+<meta property="og:image" content="https://craigwrenasmir.github.io/falling-leaves/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+
+<!-- Twitter -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="FALLING — retro overlay sandpit">
+<meta name="twitter:description" content="Design falling-particle overlays in the browser (leaves, geometric shapes, CRT palettes), record with alpha, composite over your video with ffmpeg.">
+<meta name="twitter:image" content="https://craigwrenasmir.github.io/falling-leaves/preview.png">
+
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:          #0a0806;
+    --bg-panel:   #120e09;
+    --bg-raised: #1a140d;
+    --line:       #2a2015;
+    --line-hot:  #4a3820;
+    --text:      #e8d9b8;
+    --text-dim:  #8a7858;
+    --text-mute: #554838;
+    --amber:     #ffb000;
+    --amber-hot: #ffd060;
+    --green:     #39ff7a;
+    --red:       #ff5a3c;
+    --cyan:      #5ee3ff;
+    --shadow-amber: 0 0 0 1px rgba(255,176,0,0.35), 0 0 24px -4px rgba(255,176,0,0.35);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; overflow: hidden; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-weight: 300;
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    -webkit-font-smoothing: antialiased;
+    position: relative;
+  }
+
+  /* Scanline wash over the entire tool — keeps the era honest */
+  body::after {
+    content: "";
+    position: fixed; inset: 0;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      rgba(255,255,255,0.012) 0 1px,
+      transparent 1px 3px
+    );
+    pointer-events: none;
+    z-index: 1000;
+    mix-blend-mode: overlay;
+  }
+
+  /* Vignette for the amber monitor feel */
+  body::before {
+    content: "";
+    position: fixed; inset: 0;
+    background: radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,0.55) 100%);
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: 48px 1fr 32px;
+    grid-template-columns: 340px 1fr;
+    grid-template-areas:
+      "head head"
+      "side stage"
+      "foot foot";
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ============ HEADER ============ */
+  header {
+    grid-area: head;
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+    padding: 0 16px;
+    gap: 16px;
+    background: linear-gradient(180deg, var(--bg-panel) 0%, var(--bg) 100%);
+  }
+  .brand {
+    font-family: "VT323", monospace;
+    font-size: 26px;
+    letter-spacing: 0.06em;
+    color: var(--amber);
+    text-shadow: 0 0 12px rgba(255,176,0,0.55);
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .brand .dot {
+    display: inline-block;
+    width: 8px; height: 8px;
+    background: var(--amber);
+    box-shadow: 0 0 12px var(--amber);
+    animation: blink 1.4s infinite steps(2);
+    position: relative; top: -3px;
+  }
+  .brand .sub {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 10px;
+    font-weight: 300;
+    letter-spacing: 0.28em;
+    color: var(--text-mute);
+    text-shadow: none;
+    text-transform: uppercase;
+  }
+  @keyframes blink { 50% { opacity: 0.25; } }
+
+  .head-spacer { flex: 1; }
+  .head-btn {
+    appearance: none;
+    border: 1px solid var(--line-hot);
+    background: transparent;
+    color: var(--text);
+    padding: 6px 12px;
+    font-family: inherit;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .head-btn:hover { background: var(--amber); color: var(--bg); border-color: var(--amber); }
+  .head-btn.primary { border-color: var(--amber); color: var(--amber); }
+  .head-btn.primary:hover { background: var(--amber); color: var(--bg); }
+
+  /* ============ SIDE PANEL ============ */
+  aside.controls {
+    grid-area: side;
+    border-right: 1px solid var(--line);
+    background: var(--bg-panel);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-hot) transparent;
+  }
+  aside.controls::-webkit-scrollbar { width: 8px; }
+  aside.controls::-webkit-scrollbar-thumb { background: var(--line-hot); }
+
+  .group {
+    border-bottom: 1px solid var(--line);
+    padding: 14px 16px;
+  }
+  .group h3 {
+    font-family: "VT323", monospace;
+    font-size: 18px;
+    font-weight: normal;
+    letter-spacing: 0.08em;
+    color: var(--amber);
+    margin-bottom: 10px;
+    display: flex; align-items: center;
+    gap: 8px;
+  }
+  .group h3::before {
+    content: "▸";
+    font-family: inherit;
+    color: var(--text-mute);
+  }
+  .group.closed h3::before { content: "▸"; }
+  .group:not(.closed) h3::before { content: "▾"; }
+  .group h3 { cursor: pointer; user-select: none; }
+  .group.closed .group-body { display: none; }
+
+  .row {
+    display: grid;
+    grid-template-columns: 110px 1fr 44px;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
+  }
+  .row label {
+    color: var(--text-dim);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .row .val {
+    font-family: "VT323", monospace;
+    color: var(--amber);
+    font-size: 16px;
+    text-align: right;
+    line-height: 1;
+  }
+
+  input[type="range"] {
+    appearance: none;
+    height: 2px;
+    background: var(--line-hot);
+    outline: none;
+    cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    width: 12px; height: 12px;
+    background: var(--amber);
+    box-shadow: 0 0 8px rgba(255,176,0,0.5);
+    cursor: pointer;
+    border-radius: 0;
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 12px; height: 12px;
+    background: var(--amber);
+    border: none;
+    border-radius: 0;
+    cursor: pointer;
+  }
+
+  /* chip groups — for shapes, palettes, bg modes */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .chip {
+    appearance: none;
+    border: 1px solid var(--line-hot);
+    background: transparent;
+    color: var(--text-dim);
+    padding: 5px 9px;
+    font-family: inherit;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .chip:hover { color: var(--text); border-color: var(--text-dim); }
+  .chip.on {
+    background: var(--amber);
+    color: var(--bg);
+    border-color: var(--amber);
+    box-shadow: 0 0 10px -2px rgba(255,176,0,0.5);
+  }
+
+  /* palette swatches */
+  .palette-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .palette-row:hover { border-color: var(--line-hot); }
+  .palette-row.on {
+    border-color: var(--amber);
+    background: rgba(255,176,0,0.05);
+  }
+  .palette-row .swatches {
+    display: flex;
+    height: 16px;
+    flex: 1;
+  }
+  .palette-row .swatches span {
+    flex: 1;
+    height: 100%;
+  }
+  .palette-row .name {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    min-width: 64px;
+  }
+  .palette-row.on .name { color: var(--amber); }
+
+  .file-input {
+    display: none;
+  }
+  .file-label {
+    display: inline-block;
+    border: 1px dashed var(--line-hot);
+    padding: 8px 12px;
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    cursor: pointer;
+    text-align: center;
+    width: 100%;
+    transition: all 0.15s;
+  }
+  .file-label:hover {
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+
+  /* ============ STAGE ============ */
+  section.stage {
+    grid-area: stage;
+    position: relative;
+    overflow: hidden;
+    background:
+      linear-gradient(45deg, #0d0a08 25%, transparent 25%),
+      linear-gradient(-45deg, #0d0a08 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #0d0a08 75%),
+      linear-gradient(-45deg, transparent 75%, #0d0a08 75%);
+    background-size: 20px 20px;
+    background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+    background-color: #060403;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .stage-wrap {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+    box-shadow: 0 0 0 1px var(--line-hot), 0 20px 60px -10px rgba(0,0,0,0.8);
+  }
+  canvas#stage {
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  video#bgvideo {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+    display: none;
+  }
+  .hud {
+    position: absolute;
+    top: 10px; right: 10px;
+    font-family: "VT323", monospace;
+    font-size: 14px;
+    color: var(--amber);
+    background: rgba(0,0,0,0.5);
+    padding: 4px 8px;
+    letter-spacing: 0.08em;
+    pointer-events: none;
+  }
+  .hud .line { display: block; line-height: 1.1; }
+  .hud .dim { color: var(--text-mute); }
+
+  .stage-modes {
+    position: absolute;
+    bottom: 10px; left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 1px;
+    background: var(--line-hot);
+    border: 1px solid var(--line-hot);
+  }
+  .stage-modes .chip {
+    border: none;
+    background: var(--bg-panel);
+    border-radius: 0;
+  }
+  .stage-modes .chip.on { background: var(--amber); color: var(--bg); }
+
+  /* ============ FOOTER ============ */
+  footer {
+    grid-area: foot;
+    border-top: 1px solid var(--line);
+    background: var(--bg-panel);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 20px;
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-mute);
+  }
+  footer .status { color: var(--text-dim); }
+  footer .status b { color: var(--amber); font-weight: 400; }
+  footer .spacer { flex: 1; }
+  footer .hint {
+    color: var(--text-mute);
+    font-size: 10px;
+  }
+  footer .hint kbd {
+    font-family: inherit;
+    border: 1px solid var(--line-hot);
+    padding: 1px 5px;
+    color: var(--text-dim);
+    margin: 0 2px;
+  }
+
+  /* ============ PRESETS ============ */
+  .preset-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .preset-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .preset-item:hover {
+    border-color: var(--line-hot);
+    background: rgba(255,176,0,0.03);
+  }
+  .preset-thumb {
+    width: 36px; height: 22px;
+    border: 1px solid var(--line);
+    background: #000;
+    flex-shrink: 0;
+  }
+  .preset-name {
+    flex: 1;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .preset-del {
+    appearance: none;
+    background: none;
+    border: none;
+    color: var(--text-mute);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12px;
+    padding: 0 4px;
+  }
+  .preset-del:hover { color: var(--red); }
+  .preset-empty {
+    font-size: 10px;
+    color: var(--text-mute);
+    text-align: center;
+    padding: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  /* modal */
+  .modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 2000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-overlay.show { display: flex; }
+  .modal {
+    background: var(--bg-panel);
+    border: 1px solid var(--amber);
+    box-shadow: var(--shadow-amber);
+    padding: 20px 24px;
+    min-width: 340px;
+  }
+  .modal h4 {
+    font-family: "VT323", monospace;
+    font-size: 20px;
+    color: var(--amber);
+    margin-bottom: 12px;
+    letter-spacing: 0.08em;
+  }
+  .modal input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--line-hot);
+    color: var(--text);
+    padding: 8px 10px;
+    font-family: inherit;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    outline: none;
+  }
+  .modal input:focus { border-color: var(--amber); }
+  .modal-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+    justify-content: flex-end;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 50px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--amber);
+    color: var(--bg);
+    padding: 8px 16px;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    z-index: 3000;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .toast.show { opacity: 1; }
+
+  /* ============ ONBOARDING MODAL ============ */
+  .onboard {
+    background: var(--bg-panel);
+    border: 1px solid var(--amber);
+    box-shadow: var(--shadow-amber);
+    padding: 28px 32px;
+    max-width: 520px;
+    width: 92%;
+  }
+  .onboard h2 {
+    font-family: "VT323", monospace;
+    font-size: 34px;
+    color: var(--amber);
+    letter-spacing: 0.08em;
+    line-height: 1;
+    text-shadow: 0 0 16px rgba(255,176,0,0.4);
+  }
+  .onboard .tagline {
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-top: 8px;
+    margin-bottom: 22px;
+  }
+  .onboard .step {
+    display: grid;
+    grid-template-columns: 32px 1fr;
+    gap: 14px;
+    margin-bottom: 14px;
+    align-items: start;
+  }
+  .onboard .step-num {
+    font-family: "VT323", monospace;
+    font-size: 22px;
+    color: var(--amber);
+    line-height: 1;
+    padding-top: 2px;
+  }
+  .onboard .step-body .t {
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text);
+    margin-bottom: 3px;
+  }
+  .onboard .step-body .d {
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.55;
+  }
+  .onboard .note {
+    font-size: 10px;
+    color: var(--text-mute);
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+    margin-top: 18px;
+    line-height: 1.55;
+  }
+  .onboard .note b { color: var(--amber); font-weight: 400; }
+  .onboard-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 18px;
+  }
+
+  /* ============ MOBILE BLOCKER ============ */
+  .mobile-block {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    z-index: 5000;
+    padding: 40px 28px;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+  }
+  .mobile-block h1 {
+    font-family: "VT323", monospace;
+    font-size: 46px;
+    color: var(--amber);
+    letter-spacing: 0.08em;
+    line-height: 1;
+    text-shadow: 0 0 16px rgba(255,176,0,0.45);
+    margin-bottom: 6px;
+  }
+  .mobile-block .sub {
+    font-size: 10px;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--text-mute);
+    margin-bottom: 30px;
+  }
+  .mobile-block p {
+    font-size: 12px;
+    color: var(--text-dim);
+    line-height: 1.6;
+    max-width: 340px;
+    letter-spacing: 0.02em;
+  }
+  .mobile-block .ok {
+    margin-top: 24px;
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-mute);
+    border: 1px solid var(--line-hot);
+    padding: 8px 14px;
+    background: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .mobile-block .ok:hover {
+    color: var(--amber);
+    border-color: var(--amber);
+  }
+  @media (max-width: 860px) {
+    .app { display: none; }
+    .mobile-block { display: flex; }
+  }
+
+  /* safari caveat chip */
+  .caveat {
+    font-size: 10px;
+    color: var(--text-mute);
+    margin-top: 10px;
+    line-height: 1.55;
+    letter-spacing: 0.04em;
+    border-left: 2px solid var(--line-hot);
+    padding-left: 8px;
+  }
+  .caveat b { color: var(--amber); font-weight: 400; }
+</style>
+</head>
+<body>
+  <div class="app">
+
+    <header>
+      <div class="brand">
+        <span class="dot"></span>
+        <span>FALLING</span>
+        <span class="sub">overlay sandpit v1</span>
+      </div>
+      <div class="head-spacer"></div>
+      <button class="head-btn" id="btn-randomise">Randomise</button>
+      <button class="head-btn" id="btn-reset">Reset</button>
+      <button class="head-btn" id="btn-snapshot">Snapshot PNG</button>
+      <button class="head-btn primary" id="btn-save">Save Preset</button>
+    </header>
+
+    <aside class="controls">
+
+      <div class="group">
+        <h3 data-toggle>Shapes</h3>
+        <div class="group-body">
+          <div class="chips" id="shapes">
+            <button class="chip" data-shape="leaf">Leaf</button>
+            <button class="chip" data-shape="circle">Circle</button>
+            <button class="chip" data-shape="square">Square</button>
+            <button class="chip" data-shape="triangle">Triangle</button>
+            <button class="chip" data-shape="star">Star</button>
+            <button class="chip" data-shape="diamond">Diamond</button>
+            <button class="chip" data-shape="plus">Plus</button>
+            <button class="chip" data-shape="hex">Hex</button>
+            <button class="chip" data-shape="ring">Ring</button>
+            <button class="chip" data-shape="ascii">ASCII</button>
+            <button class="chip" data-shape="pixel">Pixel</button>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <label>Style</label>
+            <div class="chips" style="grid-column: span 2;">
+              <button class="chip on" data-style="filled">Filled</button>
+              <button class="chip" data-style="outline">Outline</button>
+              <button class="chip" data-style="both">Both</button>
+            </div>
+          </div>
+          <div class="row">
+            <label>ASCII Set</label>
+            <input type="text" id="ascii-set" value="*+.oO#@$%&"
+                   style="grid-column: span 2; background: var(--bg); border: 1px solid var(--line-hot); color: var(--amber); font-family: VT323, monospace; font-size: 16px; padding: 4px 8px;">
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3 data-toggle>Motion</h3>
+        <div class="group-body">
+          <div class="row">
+            <label>Density</label>
+            <input type="range" id="density" min="10" max="800" value="180" step="5">
+            <span class="val" data-for="density">180</span>
+          </div>
+          <div class="row">
+            <label>Fall Speed</label>
+            <input type="range" id="fallSpeed" min="0.1" max="6" value="1.4" step="0.05">
+            <span class="val" data-for="fallSpeed">1.4</span>
+          </div>
+          <div class="row">
+            <label>Speed Var</label>
+            <input type="range" id="fallVar" min="0" max="1" value="0.55" step="0.02">
+            <span class="val" data-for="fallVar">.55</span>
+          </div>
+          <div class="row">
+            <label>Wind</label>
+            <input type="range" id="wind" min="-3" max="3" value="0.2" step="0.05">
+            <span class="val" data-for="wind">.20</span>
+          </div>
+          <div class="row">
+            <label>Sway</label>
+            <input type="range" id="sway" min="0" max="3" value="0.9" step="0.05">
+            <span class="val" data-for="sway">.90</span>
+          </div>
+          <div class="row">
+            <label>Rotation</label>
+            <input type="range" id="rotation" min="0" max="8" value="1.8" step="0.05">
+            <span class="val" data-for="rotation">1.8</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3 data-toggle>Size</h3>
+        <div class="group-body">
+          <div class="row">
+            <label>Min Size</label>
+            <input type="range" id="sizeMin" min="2" max="80" value="8" step="1">
+            <span class="val" data-for="sizeMin">8</span>
+          </div>
+          <div class="row">
+            <label>Max Size</label>
+            <input type="range" id="sizeMax" min="2" max="80" value="26" step="1">
+            <span class="val" data-for="sizeMax">26</span>
+          </div>
+          <div class="row">
+            <label>Opacity</label>
+            <input type="range" id="opacity" min="0.1" max="1" value="0.95" step="0.02">
+            <span class="val" data-for="opacity">.95</span>
+          </div>
+          <div class="row">
+            <label>Trail</label>
+            <input type="range" id="trail" min="0" max="0.95" value="0" step="0.02">
+            <span class="val" data-for="trail">0</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3 data-toggle>Palette</h3>
+        <div class="group-body" id="palettes"></div>
+      </div>
+
+      <div class="group">
+        <h3 data-toggle>CRT / Effects</h3>
+        <div class="group-body">
+          <div class="row">
+            <label>Pixelate</label>
+            <input type="range" id="pixelate" min="1" max="10" value="1" step="1">
+            <span class="val" data-for="pixelate">1</span>
+          </div>
+          <div class="row">
+            <label>Scanlines</label>
+            <input type="range" id="scanlines" min="0" max="1" value="0" step="0.05">
+            <span class="val" data-for="scanlines">0</span>
+          </div>
+          <div class="row">
+            <label>Glow</label>
+            <input type="range" id="glow" min="0" max="30" value="0" step="1">
+            <span class="val" data-for="glow">0</span>
+          </div>
+          <div class="row">
+            <label>Grain</label>
+            <input type="range" id="grain" min="0" max="0.4" value="0" step="0.01">
+            <span class="val" data-for="grain">0</span>
+          </div>
+          <div class="row">
+            <label>Chroma</label>
+            <input type="range" id="chroma" min="0" max="8" value="0" step="0.5">
+            <span class="val" data-for="chroma">0</span>
+          </div>
+          <div class="row">
+            <label>Vignette</label>
+            <input type="range" id="vignette" min="0" max="1" value="0" step="0.05">
+            <span class="val" data-for="vignette">0</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3 data-toggle>Background</h3>
+        <div class="group-body">
+          <div class="chips" id="bgMode">
+            <button class="chip on" data-bg="black">Black</button>
+            <button class="chip" data-bg="alpha">Alpha</button>
+            <button class="chip" data-bg="video">Video</button>
+          </div>
+          <div style="margin-top: 10px;">
+            <label for="videofile" class="file-label" id="videolabel">Load video file…</label>
+            <input type="file" id="videofile" class="file-input" accept="video/*">
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3 data-toggle>Presets</h3>
+        <div class="group-body">
+          <div class="preset-list" id="preset-list">
+            <div class="preset-empty">No saved presets</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3 data-toggle>Export Overlay</h3>
+        <div class="group-body">
+          <div class="row">
+            <label>Duration</label>
+            <input type="range" id="exportDur" min="1" max="120" value="10" step="1">
+            <span class="val" data-for="exportDur">10s</span>
+          </div>
+          <div class="row">
+            <label>FPS</label>
+            <div class="chips" style="grid-column: span 2;">
+              <button class="chip" data-fps="24">24</button>
+              <button class="chip on" data-fps="30">30</button>
+              <button class="chip" data-fps="60">60</button>
+            </div>
+          </div>
+          <div class="row">
+            <label>Loop</label>
+            <div class="chips" style="grid-column: span 2;">
+              <button class="chip" id="btn-loop">Seamless loop</button>
+            </div>
+          </div>
+          <button class="head-btn primary" id="btn-record" style="width: 100%; margin-top: 6px;">
+            Record WebM (alpha)
+          </button>
+          <div id="record-progress" style="display:none; margin-top: 10px;">
+            <div style="height: 3px; background: var(--line-hot); position: relative; overflow: hidden;">
+              <div id="record-bar" style="position: absolute; inset: 0; background: var(--amber); transform: translateX(-100%); box-shadow: 0 0 8px var(--amber);"></div>
+            </div>
+            <div style="font-size: 10px; color: var(--text-dim); letter-spacing: 0.14em; text-transform: uppercase; margin-top: 6px; text-align: center;">
+              <span id="record-status">Recording…</span>
+            </div>
+          </div>
+          <div style="font-size: 10px; color: var(--text-mute); margin-top: 12px; line-height: 1.5; letter-spacing: 0.04em;">
+            Records canvas with transparent alpha. Click a command to copy:
+          </div>
+          <div style="font-size: 9px; color: var(--text-dim); margin-top: 8px; letter-spacing: 0.14em; text-transform: uppercase;">— Single pass —</div>
+          <pre class="ffmpeg-cmd" style="margin-top: 4px; background: #000; border: 1px solid var(--line-hot); padding: 8px; font-family: VT323, monospace; font-size: 13px; color: var(--green); white-space: pre-wrap; word-break: break-all; line-height: 1.3; cursor: pointer;" title="Click to copy">ffmpeg -i park.mp4 -i overlay.webm \
+  -filter_complex "[0:v][1:v]overlay=format=auto" \
+  -c:a copy output.mp4</pre>
+          <div style="font-size: 9px; color: var(--text-dim); margin-top: 10px; letter-spacing: 0.14em; text-transform: uppercase;">— Loop overlay to video length —</div>
+          <pre class="ffmpeg-cmd" style="margin-top: 4px; background: #000; border: 1px solid var(--line-hot); padding: 8px; font-family: VT323, monospace; font-size: 13px; color: var(--green); white-space: pre-wrap; word-break: break-all; line-height: 1.3; cursor: pointer;" title="Click to copy">ffmpeg -i park.mp4 -stream_loop -1 -i overlay.webm \
+  -filter_complex "[0:v][1:v]overlay=format=auto:shortest=1" \
+  -c:a copy output.mp4</pre>
+          <div style="font-size: 9px; color: var(--text-dim); margin-top: 10px; letter-spacing: 0.14em; text-transform: uppercase;">— Safari fix: key out black to alpha —</div>
+          <pre class="ffmpeg-cmd" style="margin-top: 4px; background: #000; border: 1px solid var(--line-hot); padding: 8px; font-family: VT323, monospace; font-size: 13px; color: var(--green); white-space: pre-wrap; word-break: break-all; line-height: 1.3; cursor: pointer;" title="Click to copy">ffmpeg -c:v libvpx-vp9 -i overlay.webm \
+  -vf "colorkey=0x000000:0.15:0.05,format=yuva444p10le" \
+  -c:v prores_ks -profile:v 4444 overlay.mov</pre>
+          <div class="caveat">
+            <b>Browser note:</b> Chrome records transparent WebM natively. Safari bakes alpha as black — run the <i>colorkey</i> step above to convert to a ProRes 4444 MOV with working transparency.
+          </div>
+        </div>
+      </div>
+
+    </aside>
+
+    <section class="stage" id="stageBox">
+      <div class="stage-wrap" id="stageWrap">
+        <video id="bgvideo" muted loop playsinline></video>
+        <canvas id="stage" width="1280" height="720"></canvas>
+        <div class="hud">
+          <span class="line"><span class="dim">particles</span> <span id="hud-count">0</span></span>
+          <span class="line"><span class="dim">fps</span> <span id="hud-fps">—</span></span>
+          <span class="line"><span class="dim">canvas</span> <span id="hud-dim">1280×720</span></span>
+        </div>
+      </div>
+      <div class="stage-modes" id="aspectPicker">
+        <button class="chip" data-aspect="1280x720">16:9 · 720</button>
+        <button class="chip on" data-aspect="1920x1080">16:9 · 1080</button>
+        <button class="chip" data-aspect="1080x1920">9:16 · vert</button>
+        <button class="chip" data-aspect="1080x1080">1:1</button>
+      </div>
+    </section>
+
+    <footer>
+      <span class="status">● <b id="foot-status">READY</b></span>
+      <span class="status"><span id="foot-shapes">—</span></span>
+      <span class="status"><span id="foot-palette">—</span></span>
+      <span class="spacer"></span>
+      <span class="hint"><kbd>space</kbd> pause · <kbd>r</kbd> randomise · <kbd>s</kbd> snapshot</span>
+    </footer>
+
+  </div>
+
+  <div class="modal-overlay" id="modal-save">
+    <div class="modal">
+      <h4>Save preset</h4>
+      <input type="text" id="preset-name" placeholder="Name this look…" maxlength="32">
+      <div class="modal-actions">
+        <button class="head-btn" id="modal-cancel">Cancel</button>
+        <button class="head-btn primary" id="modal-confirm">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <div class="mobile-block">
+    <h1>FALLING</h1>
+    <div class="sub">overlay sandpit</div>
+    <p>This is a desktop tool — it needs a mouse for slider fine-tuning and enough canvas space to preview your overlay at export resolution.</p>
+    <p style="margin-top:10px;">Open this page on a laptop or desktop to use it.</p>
+    <button class="ok" onclick="document.querySelector('.mobile-block').style.display='none'; document.querySelector('.app').style.display='grid';">Use anyway (not recommended)</button>
+  </div>
+
+  <div class="modal-overlay" id="modal-onboard">
+    <div class="onboard">
+      <h2>FALLING</h2>
+      <div class="tagline">an overlay generator for video</div>
+
+      <div class="step">
+        <div class="step-num">01</div>
+        <div class="step-body">
+          <div class="t">Dial in a look</div>
+          <div class="d">Pick shapes, palette, motion and CRT effects until the canvas preview feels right. Save it as a preset to recall later.</div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">02</div>
+        <div class="step-body">
+          <div class="t">Record with alpha</div>
+          <div class="d">In the Export panel, set duration and fps. Turn on <i>Seamless loop</i> if you want a short clip that tiles over a long video. Hit record — a transparent WebM downloads.</div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-num">03</div>
+        <div class="step-body">
+          <div class="t">Composite with ffmpeg</div>
+          <div class="d">The Export panel gives you copy-ready ffmpeg commands to overlay your transparent clip onto your own footage. No upload, no server, no signup.</div>
+        </div>
+      </div>
+
+      <div class="note">
+        <b>Heads up:</b> For clean alpha export, use <b>Chrome</b>. Safari's MediaRecorder bakes transparency as black — you'll need the included <i>colorkey</i> ffmpeg step to recover it.
+      </div>
+
+      <div class="onboard-actions">
+        <button class="head-btn primary" id="onboard-go">Let's go</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ============================================================
+   FALLING — overlay sandpit
+   ============================================================ */
+
+const PALETTES = {
+  autumn:   { name: "Autumn",    colors: ['#f4a261','#e76f51','#9c2a10','#e9c46a','#cb4b16','#5a1a00'] },
+  rust:     { name: "Rust",      colors: ['#7a1c0a','#b33918','#d65a18','#efb036','#f5e1a4'] },
+  amber:    { name: "Amber",     colors: ['#ffb000','#ff8000','#cc6600','#663300','#ffd060'] },
+  phosphor: { name: "Phosphor",  colors: ['#00ff41','#00cc33','#008f11','#00ff88'] },
+  cga1:     { name: "CGA · 1",   colors: ['#55ffff','#ff55ff','#ffffff'] },
+  cga2:     { name: "CGA · 2",   colors: ['#55ff55','#ff5555','#ffff55','#ffffff'] },
+  ega:      { name: "EGA 16",    colors: ['#0000aa','#00aa00','#00aaaa','#aa0000','#aa00aa','#aa5500','#aaaaaa','#5555ff','#55ff55','#55ffff','#ff5555','#ff55ff','#ffff55','#ffffff'] },
+  amiga:    { name: "Amiga",     colors: ['#0055aa','#aa5500','#ff8800','#ffaa00','#ffdd99','#ffffff'] },
+  gameboy:  { name: "GameBoy",   colors: ['#0f380f','#306230','#8bac0f','#9bbc0f'] },
+  c64:      { name: "C64",       colors: ['#352879','#6c5eb5','#ff77a8','#ffce97','#ffffff','#8b8bff'] },
+  teletext: { name: "Teletext",  colors: ['#ff0000','#00ff00','#0000ff','#ffff00','#ff00ff','#00ffff','#ffffff'] },
+  mono:     { name: "Mono",      colors: ['#ffffff','#bbbbbb','#888888'] },
+  blood:    { name: "Blood",     colors: ['#3b0000','#7a0000','#c41e3a','#ff4040','#ff9999'] },
+  neon:     { name: "Neon",      colors: ['#ff006e','#fb5607','#ffbe0b','#8338ec','#3a86ff'] },
+};
+
+const DEFAULT_CFG = {
+  shapes:      ['leaf'],
+  style:       'filled',
+  asciiSet:    '*+.oO#@$%&',
+  density:     180,
+  fallSpeed:   1.4,
+  fallVar:     0.55,
+  wind:        0.2,
+  sway:        0.9,
+  rotation:    1.8,
+  sizeMin:     8,
+  sizeMax:     26,
+  opacity:     0.95,
+  trail:       0,
+  palette:     'autumn',
+  pixelate:    1,
+  scanlines:   0,
+  glow:        0,
+  grain:       0,
+  chroma:      0,
+  vignette:    0,
+  bgMode:      'black',
+  aspect:      '1920x1080',
+};
+
+let cfg = structuredClone(DEFAULT_CFG);
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const stageBox = document.getElementById('stageBox');
+const stageWrap = document.getElementById('stageWrap');
+const bgVideo = document.getElementById('bgvideo');
+
+/* ---------- resize canvas to fit stage ---------- */
+function fitCanvas() {
+  const [w, h] = cfg.aspect.split('x').map(Number);
+  canvas.width = w;
+  canvas.height = h;
+  document.getElementById('hud-dim').textContent = `${w}×${h}`;
+  // CSS sizing so it fits in the stage box
+  const box = stageBox.getBoundingClientRect();
+  const pad = 40;
+  const availW = box.width - pad;
+  const availH = box.height - pad - 30;
+  const scale = Math.min(availW / w, availH / h, 1);
+  stageWrap.style.width = `${w * scale}px`;
+  stageWrap.style.height = `${h * scale}px`;
+  canvas.style.width = `${w * scale}px`;
+  canvas.style.height = `${h * scale}px`;
+}
+window.addEventListener('resize', fitCanvas);
+
+/* ---------- particle system ---------- */
+let particles = [];
+let paused = false;
+
+function rand(min, max) { return min + Math.random() * (max - min); }
+function choice(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+function spawnParticle(offTop = true) {
+  const shape = cfg.shapes.length ? choice(cfg.shapes) : 'leaf';
+  const pal = PALETTES[cfg.palette].colors;
+  const size = rand(cfg.sizeMin, cfg.sizeMax);
+  const speedBase = cfg.fallSpeed;
+  const speedJitter = cfg.fallSpeed * cfg.fallVar;
+  return {
+    x: rand(-40, canvas.width + 40),
+    y: offTop ? rand(-canvas.height, -10) : rand(0, canvas.height),
+    vy: Math.max(0.05, rand(speedBase - speedJitter, speedBase + speedJitter)),
+    vx: cfg.wind + rand(-cfg.wind * 0.2, cfg.wind * 0.2),
+    rot: rand(0, Math.PI * 2),
+    rotSpeed: rand(-cfg.rotation, cfg.rotation) * 0.05,
+    size,
+    shape,
+    color: choice(pal),
+    color2: choice(pal),
+    wobblePhase: rand(0, Math.PI * 2),
+    wobbleAmp: rand(0.3, 1) * cfg.sway,
+    wobbleFreq: rand(0.01, 0.04),
+    asciiCh: cfg.asciiSet.length ? cfg.asciiSet[Math.floor(Math.random() * cfg.asciiSet.length)] : '*',
+    pixelBits: Array.from({length: 16}, () => Math.random() > 0.5 ? 1 : 0),
+  };
+}
+
+function rebuildParticles(offTop = false) {
+  particles = [];
+  for (let i = 0; i < cfg.density; i++) {
+    particles.push(spawnParticle(offTop));
+  }
+}
+
+function updateParticles(dt) {
+  // adjust population to match density
+  while (particles.length < cfg.density) particles.push(spawnParticle(true));
+  while (particles.length > cfg.density) particles.pop();
+
+  for (const p of particles) {
+    p.wobblePhase += p.wobbleFreq;
+    const sway = Math.sin(p.wobblePhase) * p.wobbleAmp;
+    p.x += p.vx + sway;
+    p.y += p.vy * cfg.fallSpeed / DEFAULT_CFG.fallSpeed;
+    p.rot += p.rotSpeed * (cfg.rotation / DEFAULT_CFG.rotation || 1);
+    // respawn
+    if (p.y > canvas.height + p.size * 2) {
+      Object.assign(p, spawnParticle(true));
+      p.y = -p.size * 2;
+    } else if (p.x < -p.size * 4) {
+      p.x = canvas.width + p.size;
+    } else if (p.x > canvas.width + p.size * 4) {
+      p.x = -p.size;
+    }
+  }
+}
+
+/* ---------- seamless loop mode ----------
+   Each particle's motion params get quantised so that at t = L the
+   particle returns exactly to its t = 0 state. Position is then a pure
+   function of time — no frame-to-frame integration, no seam. */
+let loopMode = false;
+let loopDuration = 10;
+let loopStart = 0;
+const LOOP_REF_FPS = 60;
+
+function prepareLoop(durationSec) {
+  loopDuration = durationSec;
+  const margin = cfg.sizeMax * 2;
+  const Ht = canvas.height + margin * 2;
+  const Wt = canvas.width + margin * 2;
+  const Lf = durationSec * LOOP_REF_FPS;
+
+  for (const p of particles) {
+    const effVy = p.vy * cfg.fallSpeed / DEFAULT_CFG.fallSpeed;
+    const effRot = p.rotSpeed * (cfg.rotation / DEFAULT_CFG.rotation || 1);
+
+    const yTraversals = Math.max(1, Math.round(effVy * Lf / Ht));
+    p.loopVy = yTraversals * Ht / Lf;
+
+    const xTraversals = Math.round(p.vx * Lf / Wt);
+    p.loopVx = xTraversals * Wt / Lf;
+
+    const wobCycles = Math.max(1, Math.round(p.wobbleFreq * Lf / (2 * Math.PI)));
+    p.loopWobbleFreq = wobCycles * 2 * Math.PI / Lf;
+
+    const rotCycles = Math.round(effRot * Lf / (2 * Math.PI));
+    p.loopRotSpeed = rotCycles * 2 * Math.PI / Lf;
+
+    p.loopX0 = Math.random() * Wt - margin;
+    p.loopY0 = Math.random() * Ht - margin;
+    p.loopRot0 = Math.random() * Math.PI * 2;
+    p.loopPhase0 = Math.random() * Math.PI * 2;
+  }
+  loopStart = performance.now();
+}
+
+function updateParticlesLoop() {
+  const margin = cfg.sizeMax * 2;
+  const Ht = canvas.height + margin * 2;
+  const Wt = canvas.width + margin * 2;
+  const elapsed = (performance.now() - loopStart) / 1000;
+  const t = ((elapsed % loopDuration) + loopDuration) % loopDuration;
+  const tf = t * LOOP_REF_FPS;
+
+  for (const p of particles) {
+    const rawY = p.loopY0 + p.loopVy * tf;
+    p.y = ((rawY % Ht) + Ht) % Ht - margin;
+    const sway = p.wobbleAmp * Math.sin(p.loopPhase0 + p.loopWobbleFreq * tf);
+    const rawX = p.loopX0 + p.loopVx * tf + sway;
+    p.x = ((rawX % Wt) + Wt) % Wt - margin;
+    p.rot = p.loopRot0 + p.loopRotSpeed * tf;
+    p.wobblePhase = p.loopPhase0 + p.loopWobbleFreq * tf;
+  }
+}
+
+/* ---------- shape drawing ---------- */
+function drawShape(ctx, p) {
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(p.rot);
+  ctx.globalAlpha = cfg.opacity;
+
+  const s = p.size;
+  const styleFill = cfg.style === 'filled' || cfg.style === 'both';
+  const styleLine = cfg.style === 'outline' || cfg.style === 'both';
+
+  if (cfg.glow > 0) {
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = cfg.glow;
+  }
+
+  ctx.fillStyle = p.color;
+  ctx.strokeStyle = p.color2;
+  ctx.lineWidth = Math.max(1, s * 0.08);
+
+  switch (p.shape) {
+    case 'circle':
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.5, 0, Math.PI * 2);
+      if (styleFill) ctx.fill();
+      if (styleLine) ctx.stroke();
+      break;
+
+    case 'ring':
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.5, 0, Math.PI * 2);
+      ctx.lineWidth = Math.max(1, s * 0.15);
+      ctx.stroke();
+      break;
+
+    case 'square':
+      if (styleFill) ctx.fillRect(-s/2, -s/2, s, s);
+      if (styleLine) ctx.strokeRect(-s/2, -s/2, s, s);
+      break;
+
+    case 'diamond':
+      ctx.beginPath();
+      ctx.moveTo(0, -s/2);
+      ctx.lineTo(s/2, 0);
+      ctx.lineTo(0, s/2);
+      ctx.lineTo(-s/2, 0);
+      ctx.closePath();
+      if (styleFill) ctx.fill();
+      if (styleLine) ctx.stroke();
+      break;
+
+    case 'triangle':
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.55);
+      ctx.lineTo(s * 0.5, s * 0.4);
+      ctx.lineTo(-s * 0.5, s * 0.4);
+      ctx.closePath();
+      if (styleFill) ctx.fill();
+      if (styleLine) ctx.stroke();
+      break;
+
+    case 'star': {
+      ctx.beginPath();
+      const points = 5;
+      for (let i = 0; i < points * 2; i++) {
+        const r = i % 2 === 0 ? s * 0.5 : s * 0.22;
+        const a = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      if (styleFill) ctx.fill();
+      if (styleLine) ctx.stroke();
+      break;
+    }
+
+    case 'plus': {
+      const t = s * 0.28;
+      if (styleFill) {
+        ctx.fillRect(-s/2, -t/2, s, t);
+        ctx.fillRect(-t/2, -s/2, t, s);
+      }
+      if (styleLine) {
+        ctx.strokeRect(-s/2, -t/2, s, t);
+        ctx.strokeRect(-t/2, -s/2, t, s);
+      }
+      break;
+    }
+
+    case 'hex': {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const x = Math.cos(a) * s * 0.5;
+        const y = Math.sin(a) * s * 0.5;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      if (styleFill) ctx.fill();
+      if (styleLine) ctx.stroke();
+      break;
+    }
+
+    case 'leaf': {
+      // stylised leaf — teardrop + vein
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.55);
+      ctx.bezierCurveTo(s * 0.55, -s * 0.35, s * 0.45, s * 0.4, 0, s * 0.55);
+      ctx.bezierCurveTo(-s * 0.45, s * 0.4, -s * 0.55, -s * 0.35, 0, -s * 0.55);
+      ctx.closePath();
+      if (styleFill) ctx.fill();
+      if (styleLine) ctx.stroke();
+      // vein
+      ctx.globalAlpha = cfg.opacity * 0.6;
+      ctx.strokeStyle = p.color2;
+      ctx.lineWidth = Math.max(0.5, s * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.55);
+      ctx.lineTo(0, s * 0.55);
+      ctx.stroke();
+      // stem
+      ctx.beginPath();
+      ctx.moveTo(0, s * 0.55);
+      ctx.lineTo(0, s * 0.72);
+      ctx.stroke();
+      break;
+    }
+
+    case 'ascii': {
+      ctx.font = `${Math.floor(s)}px VT323, monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (styleFill) ctx.fillText(p.asciiCh, 0, 0);
+      if (styleLine) ctx.strokeText(p.asciiCh, 0, 0);
+      break;
+    }
+
+    case 'pixel': {
+      // 4x4 chunky pixel grid using deterministic bits
+      const cell = s / 4;
+      for (let i = 0; i < 16; i++) {
+        if (p.pixelBits[i]) {
+          const px = (i % 4) - 2;
+          const py = Math.floor(i / 4) - 2;
+          ctx.fillRect(px * cell, py * cell, cell + 0.5, cell + 0.5);
+        }
+      }
+      break;
+    }
+  }
+
+  ctx.restore();
+}
+
+/* ---------- main render loop ---------- */
+let lastTime = performance.now();
+let fpsSmooth = 60;
+let offscreen = document.createElement('canvas');
+let octx = offscreen.getContext('2d');
+
+function render() {
+  const now = performance.now();
+  const dt = Math.min(33, now - lastTime);
+  lastTime = now;
+  fpsSmooth = fpsSmooth * 0.92 + (1000 / Math.max(1, dt)) * 0.08;
+
+  if (!paused) {
+    if (loopMode) updateParticlesLoop();
+    else updateParticles(dt);
+  }
+
+  const pix = Math.max(1, cfg.pixelate);
+  const rw = Math.floor(canvas.width / pix);
+  const rh = Math.floor(canvas.height / pix);
+
+  // render target
+  let targetCtx;
+  if (pix > 1) {
+    if (offscreen.width !== rw || offscreen.height !== rh) {
+      offscreen.width = rw;
+      offscreen.height = rh;
+    }
+    octx.setTransform(1, 0, 0, 1, 0, 0);
+    targetCtx = octx;
+    targetCtx.scale(1 / pix, 1 / pix);
+  } else {
+    targetCtx = ctx;
+    targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  // clear / trail
+  if (cfg.trail > 0 && cfg.bgMode !== 'alpha') {
+    targetCtx.save();
+    targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+    targetCtx.globalAlpha = 1 - cfg.trail;
+    targetCtx.fillStyle = cfg.bgMode === 'black' ? '#000' : '#00000001';
+    targetCtx.fillRect(0, 0, pix > 1 ? rw : canvas.width, pix > 1 ? rh : canvas.height);
+    targetCtx.restore();
+    if (pix > 1) targetCtx.scale(1 / pix, 1 / pix);
+  } else {
+    if (cfg.bgMode === 'alpha') {
+      if (pix > 1) { octx.setTransform(1,0,0,1,0,0); octx.clearRect(0,0,rw,rh); octx.scale(1/pix, 1/pix); }
+      else ctx.clearRect(0, 0, canvas.width, canvas.height);
+    } else if (cfg.bgMode === 'video' && bgVideo.readyState >= 2) {
+      if (pix > 1) {
+        octx.setTransform(1,0,0,1,0,0);
+        octx.drawImage(bgVideo, 0, 0, rw, rh);
+        octx.scale(1/pix, 1/pix);
+      } else {
+        ctx.drawImage(bgVideo, 0, 0, canvas.width, canvas.height);
+      }
+    } else {
+      if (pix > 1) { octx.setTransform(1,0,0,1,0,0); octx.fillStyle = '#000'; octx.fillRect(0,0,rw,rh); octx.scale(1/pix, 1/pix); }
+      else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    }
+  }
+
+  // draw particles
+  for (const p of particles) {
+    drawShape(targetCtx, p);
+  }
+
+  // upscale offscreen → main canvas with pixelated scaling
+  if (pix > 1) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    if (cfg.bgMode === 'alpha') ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(offscreen, 0, 0, canvas.width, canvas.height);
+  }
+
+  // ---- post effects on main canvas ----
+
+  // chromatic aberration — cheap single-pass blend
+  if (cfg.chroma > 0 && cfg.bgMode !== 'alpha') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.25;
+    ctx.drawImage(canvas, cfg.chroma, 0);
+    ctx.drawImage(canvas, -cfg.chroma, 0);
+    ctx.restore();
+  }
+
+  // grain
+  if (cfg.grain > 0) {
+    const g = cfg.grain;
+    const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const n = (Math.random() - 0.5) * 255 * g;
+      d[i]   = Math.max(0, Math.min(255, d[i]   + n));
+      d[i+1] = Math.max(0, Math.min(255, d[i+1] + n));
+      d[i+2] = Math.max(0, Math.min(255, d[i+2] + n));
+    }
+    ctx.putImageData(id, 0, 0);
+  }
+
+  // scanlines
+  if (cfg.scanlines > 0) {
+    ctx.save();
+    ctx.globalAlpha = cfg.scanlines * 0.8;
+    ctx.fillStyle = '#000';
+    for (let y = 0; y < canvas.height; y += 3) {
+      ctx.fillRect(0, y, canvas.width, 1);
+    }
+    ctx.restore();
+  }
+
+  // vignette
+  if (cfg.vignette > 0) {
+    const grad = ctx.createRadialGradient(
+      canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height) * 0.3,
+      canvas.width / 2, canvas.height / 2, Math.max(canvas.width, canvas.height) * 0.7
+    );
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, `rgba(0,0,0,${cfg.vignette})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  // HUD
+  document.getElementById('hud-count').textContent = particles.length;
+  document.getElementById('hud-fps').textContent = fpsSmooth.toFixed(0);
+
+  requestAnimationFrame(render);
+}
+
+/* ---------- UI wiring ---------- */
+
+function $(sel) { return document.querySelector(sel); }
+function $$(sel) { return Array.from(document.querySelectorAll(sel)); }
+
+// collapsible groups
+$$('.group h3[data-toggle]').forEach(h => {
+  h.addEventListener('click', () => h.parentElement.classList.toggle('closed'));
+});
+
+// sliders
+function bindSlider(id) {
+  const el = document.getElementById(id);
+  const val = document.querySelector(`.val[data-for="${id}"]`);
+  const fmt = v => {
+    const n = Number(v);
+    if (Number.isInteger(n)) return n.toString();
+    if (Math.abs(n) < 1) return n.toFixed(2).replace(/^0\./, '.').replace(/^-0\./, '-.');
+    return n.toFixed(2);
+  };
+  const sync = () => {
+    cfg[id] = parseFloat(el.value);
+    if (val) val.textContent = fmt(el.value);
+  };
+  el.addEventListener('input', sync);
+  el.value = cfg[id];
+  sync();
+}
+['density','fallSpeed','fallVar','wind','sway','rotation','sizeMin','sizeMax','opacity','trail','pixelate','scanlines','glow','grain','chroma','vignette'].forEach(bindSlider);
+
+// shape chips — multi-select
+function renderShapes() {
+  $$('#shapes .chip').forEach(c => {
+    c.classList.toggle('on', cfg.shapes.includes(c.dataset.shape));
+    c.onclick = () => {
+      const s = c.dataset.shape;
+      if (cfg.shapes.includes(s)) {
+        if (cfg.shapes.length > 1) cfg.shapes = cfg.shapes.filter(x => x !== s);
+      } else {
+        cfg.shapes = [...cfg.shapes, s];
+      }
+      renderShapes();
+      updateFooter();
+    };
+  });
+}
+renderShapes();
+
+// style chips
+$$('[data-style]').forEach(c => {
+  c.onclick = () => {
+    cfg.style = c.dataset.style;
+    $$('[data-style]').forEach(x => x.classList.toggle('on', x === c));
+  };
+});
+
+// ascii set
+$('#ascii-set').addEventListener('input', e => {
+  cfg.asciiSet = e.target.value || '*';
+});
+
+// palette rows
+const palBox = document.getElementById('palettes');
+Object.entries(PALETTES).forEach(([key, p]) => {
+  const row = document.createElement('div');
+  row.className = 'palette-row' + (cfg.palette === key ? ' on' : '');
+  row.dataset.pal = key;
+  row.innerHTML = `<span class="name">${p.name}</span>
+    <div class="swatches">${p.colors.map(c => `<span style="background:${c}"></span>`).join('')}</div>`;
+  row.onclick = () => {
+    cfg.palette = key;
+    $$('.palette-row').forEach(r => r.classList.toggle('on', r.dataset.pal === key));
+    updateFooter();
+  };
+  palBox.appendChild(row);
+});
+
+// bg mode
+$$('#bgMode .chip').forEach(c => {
+  c.onclick = () => {
+    cfg.bgMode = c.dataset.bg;
+    $$('#bgMode .chip').forEach(x => x.classList.toggle('on', x === c));
+    bgVideo.style.display = cfg.bgMode === 'video' ? 'block' : 'none';
+    if (cfg.bgMode === 'video' && bgVideo.src) bgVideo.play().catch(() => {});
+  };
+});
+
+// video file
+$('#videofile').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  bgVideo.src = url;
+  bgVideo.play().catch(() => {});
+  cfg.bgMode = 'video';
+  $$('#bgMode .chip').forEach(x => x.classList.toggle('on', x.dataset.bg === 'video'));
+  bgVideo.style.display = 'block';
+  $('#videolabel').textContent = file.name.slice(0, 28) + (file.name.length > 28 ? '…' : '');
+  toast('Video loaded — play bar in video mode');
+});
+
+// aspect
+$$('#aspectPicker .chip').forEach(c => {
+  c.onclick = () => {
+    cfg.aspect = c.dataset.aspect;
+    $$('#aspectPicker .chip').forEach(x => x.classList.toggle('on', x === c));
+    fitCanvas();
+  };
+});
+
+/* ---------- head actions ---------- */
+$('#btn-reset').onclick = () => {
+  cfg = structuredClone(DEFAULT_CFG);
+  applyCfgToUI();
+  rebuildParticles();
+  if (loopMode) prepareLoop(exportDur);
+  toast('Reset to defaults');
+};
+
+$('#btn-randomise').onclick = () => {
+  randomise();
+  if (loopMode) prepareLoop(exportDur);
+};
+
+$('#btn-snapshot').onclick = () => {
+  snapshot();
+};
+
+$('#btn-save').onclick = () => {
+  $('#modal-save').classList.add('show');
+  $('#preset-name').value = '';
+  $('#preset-name').focus();
+};
+
+/* ---------- export / record ---------- */
+let exportDur = 10;
+let exportFps = 30;
+
+const durEl = document.getElementById('exportDur');
+const durVal = document.querySelector('.val[data-for="exportDur"]');
+durEl.addEventListener('input', () => {
+  exportDur = parseInt(durEl.value, 10);
+  durVal.textContent = `${exportDur}s`;
+});
+
+$$('[data-fps]').forEach(c => {
+  c.onclick = () => {
+    exportFps = parseInt(c.dataset.fps, 10);
+    $$('[data-fps]').forEach(x => x.classList.toggle('on', x === c));
+  };
+});
+
+let seamlessLoop = false;
+$('#btn-loop').addEventListener('click', () => {
+  seamlessLoop = !seamlessLoop;
+  $('#btn-loop').classList.toggle('on', seamlessLoop);
+  if (seamlessLoop) {
+    prepareLoop(exportDur);
+    loopMode = true;
+    toast(`Loop locked · ${exportDur}s`);
+  } else {
+    loopMode = false;
+    toast('Free-running');
+  }
+});
+
+// if duration changes while loop is on, re-quantise
+durEl.addEventListener('change', () => {
+  if (seamlessLoop) prepareLoop(exportDur);
+});
+
+$$('.ffmpeg-cmd').forEach(pre => {
+  pre.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(pre.textContent);
+      toast('ffmpeg command copied');
+    } catch {
+      toast('Copy failed — select manually');
+    }
+  });
+});
+
+let recording = false;
+$('#btn-record').addEventListener('click', async () => {
+  if (recording) return;
+  if (!canvas.captureStream) { toast('Canvas capture not supported'); return; }
+
+  const mimeCandidates = [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+  ];
+  const mimeType = mimeCandidates.find(m => MediaRecorder.isTypeSupported(m));
+  if (!mimeType) { toast('WebM recording not supported'); return; }
+
+  // force alpha bg so the export is transparent
+  const prevBg = cfg.bgMode;
+  cfg.bgMode = 'alpha';
+  $$('#bgMode .chip').forEach(c => c.classList.toggle('on', c.dataset.bg === 'alpha'));
+
+  // if seamless loop is on, restart the loop so frame 0 of the recording = t=0 of the loop
+  if (seamlessLoop) {
+    prepareLoop(exportDur);
+    loopMode = true;
+  }
+
+  recording = true;
+  $('#btn-record').disabled = true;
+  $('#btn-record').textContent = 'Recording…';
+  $('#record-progress').style.display = 'block';
+  $('#foot-status').textContent = 'RECORDING';
+
+  const stream = canvas.captureStream(exportFps);
+  const recorder = new MediaRecorder(stream, {
+    mimeType,
+    videoBitsPerSecond: 12_000_000,
+  });
+  const chunks = [];
+  recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+
+  const finish = () => {
+    const blob = new Blob(chunks, { type: 'video/webm' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safePal = cfg.palette.replace(/\s+/g, '-');
+    a.href = url;
+    a.download = `falling_${safePal}_${exportDur}s_${exportFps}fps.webm`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+    cfg.bgMode = prevBg;
+    $$('#bgMode .chip').forEach(c => c.classList.toggle('on', c.dataset.bg === prevBg));
+    recording = false;
+    $('#btn-record').disabled = false;
+    $('#btn-record').textContent = 'Record WebM (alpha)';
+    $('#record-progress').style.display = 'none';
+    $('#record-bar').style.transform = 'translateX(-100%)';
+    updateFooter();
+    toast(`Exported · ${(blob.size / 1024 / 1024).toFixed(1)} MB`);
+  };
+  recorder.onstop = finish;
+
+  recorder.start(100);
+
+  const start = performance.now();
+  const tick = () => {
+    if (!recording) return;
+    const elapsed = (performance.now() - start) / 1000;
+    const pct = Math.min(1, elapsed / exportDur);
+    $('#record-bar').style.transform = `translateX(${(pct - 1) * 100}%)`;
+    $('#record-status').textContent = `Recording… ${elapsed.toFixed(1)} / ${exportDur}s`;
+    if (elapsed >= exportDur) {
+      recorder.stop();
+    } else {
+      requestAnimationFrame(tick);
+    }
+  };
+  requestAnimationFrame(tick);
+});
+$('#modal-cancel').onclick = () => $('#modal-save').classList.remove('show');
+$('#modal-confirm').onclick = () => {
+  const name = $('#preset-name').value.trim();
+  if (!name) return;
+  savePreset(name);
+  $('#modal-save').classList.remove('show');
+};
+$('#preset-name').addEventListener('keydown', e => {
+  if (e.key === 'Enter') $('#modal-confirm').click();
+  if (e.key === 'Escape') $('#modal-cancel').click();
+});
+
+/* ---------- presets ---------- */
+const PRESET_KEY = 'falling_presets_v1';
+function loadPresets() {
+  try { return JSON.parse(localStorage.getItem(PRESET_KEY) || '[]'); }
+  catch { return []; }
+}
+function writePresets(list) {
+  localStorage.setItem(PRESET_KEY, JSON.stringify(list));
+  renderPresets();
+}
+function savePreset(name) {
+  const list = loadPresets();
+  // generate small thumbnail
+  const thumb = document.createElement('canvas');
+  thumb.width = 72; thumb.height = 44;
+  const tctx = thumb.getContext('2d');
+  tctx.drawImage(canvas, 0, 0, 72, 44);
+  list.unshift({
+    id: Date.now().toString(36),
+    name,
+    cfg: structuredClone(cfg),
+    thumb: thumb.toDataURL('image/png'),
+  });
+  writePresets(list.slice(0, 40));
+  toast(`Saved · ${name}`);
+}
+function renderPresets() {
+  const list = loadPresets();
+  const el = $('#preset-list');
+  if (!list.length) {
+    el.innerHTML = '<div class="preset-empty">No saved presets</div>';
+    return;
+  }
+  el.innerHTML = list.map(p => `
+    <div class="preset-item" data-id="${p.id}">
+      <img class="preset-thumb" src="${p.thumb}" alt="">
+      <span class="preset-name">${escapeHtml(p.name)}</span>
+      <button class="preset-del" data-del="${p.id}" title="Delete">✕</button>
+    </div>`).join('');
+  $$('#preset-list .preset-item').forEach(it => {
+    it.addEventListener('click', e => {
+      if (e.target.matches('.preset-del')) return;
+      const p = loadPresets().find(x => x.id === it.dataset.id);
+      if (!p) return;
+      cfg = structuredClone({ ...DEFAULT_CFG, ...p.cfg });
+      applyCfgToUI();
+      rebuildParticles();
+      toast(`Loaded · ${p.name}`);
+    });
+  });
+  $$('#preset-list .preset-del').forEach(b => {
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      writePresets(loadPresets().filter(x => x.id !== b.dataset.del));
+    });
+  });
+}
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]);
+}
+renderPresets();
+
+/* ---------- apply / random / snapshot ---------- */
+function applyCfgToUI() {
+  ['density','fallSpeed','fallVar','wind','sway','rotation','sizeMin','sizeMax','opacity','trail','pixelate','scanlines','glow','grain','chroma','vignette'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.value = cfg[id];
+    el.dispatchEvent(new Event('input'));
+  });
+  $$('[data-style]').forEach(c => c.classList.toggle('on', c.dataset.style === cfg.style));
+  $('#ascii-set').value = cfg.asciiSet;
+  renderShapes();
+  $$('.palette-row').forEach(r => r.classList.toggle('on', r.dataset.pal === cfg.palette));
+  $$('#bgMode .chip').forEach(c => c.classList.toggle('on', c.dataset.bg === cfg.bgMode));
+  bgVideo.style.display = cfg.bgMode === 'video' ? 'block' : 'none';
+  $$('#aspectPicker .chip').forEach(c => c.classList.toggle('on', c.dataset.aspect === cfg.aspect));
+  fitCanvas();
+  updateFooter();
+}
+
+function randomise() {
+  const shapePool = ['leaf','circle','square','triangle','star','diamond','plus','hex','ring','ascii','pixel'];
+  const n = 1 + Math.floor(Math.random() * 3);
+  cfg.shapes = [];
+  while (cfg.shapes.length < n) {
+    const s = choice(shapePool);
+    if (!cfg.shapes.includes(s)) cfg.shapes.push(s);
+  }
+  cfg.palette = choice(Object.keys(PALETTES));
+  cfg.density = Math.floor(rand(60, 420));
+  cfg.fallSpeed = rand(0.4, 3);
+  cfg.fallVar = rand(0.2, 0.9);
+  cfg.wind = rand(-1.2, 1.2);
+  cfg.sway = rand(0.3, 2);
+  cfg.rotation = rand(0.2, 4);
+  cfg.sizeMin = Math.floor(rand(4, 14));
+  cfg.sizeMax = cfg.sizeMin + Math.floor(rand(6, 30));
+  cfg.opacity = rand(0.7, 1);
+  cfg.trail = Math.random() < 0.3 ? rand(0.3, 0.85) : 0;
+  cfg.pixelate = Math.random() < 0.4 ? Math.floor(rand(2, 6)) : 1;
+  cfg.scanlines = Math.random() < 0.4 ? rand(0.1, 0.5) : 0;
+  cfg.glow = Math.random() < 0.4 ? Math.floor(rand(4, 20)) : 0;
+  cfg.grain = Math.random() < 0.3 ? rand(0.04, 0.18) : 0;
+  cfg.chroma = Math.random() < 0.3 ? rand(1, 5) : 0;
+  cfg.vignette = Math.random() < 0.3 ? rand(0.2, 0.6) : 0;
+  cfg.style = choice(['filled','filled','filled','outline','both']);
+  applyCfgToUI();
+  rebuildParticles();
+  toast('Randomised');
+}
+
+function snapshot() {
+  // render one clean frame into a transparent-capable canvas for export
+  const a = document.createElement('a');
+  const filename = `falling_${cfg.palette}_${Date.now()}.png`;
+  canvas.toBlob(blob => {
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    toast(`Snapshot · ${filename}`);
+  }, 'image/png');
+}
+
+/* ---------- footer / toast ---------- */
+function updateFooter() {
+  $('#foot-shapes').textContent = cfg.shapes.join(' · ').toUpperCase();
+  $('#foot-palette').textContent = PALETTES[cfg.palette].name.toUpperCase();
+  $('#foot-status').textContent = paused ? 'PAUSED' : 'RUNNING';
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1400);
+}
+
+/* ---------- keyboard ---------- */
+window.addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea')) return;
+  if (e.code === 'Space') { paused = !paused; updateFooter(); e.preventDefault(); }
+  else if (e.key === 'r') randomise();
+  else if (e.key === 's') snapshot();
+});
+
+/* ---------- onboarding ---------- */
+const ONBOARD_KEY = 'falling_onboarded_v1';
+if (!localStorage.getItem(ONBOARD_KEY)) {
+  $('#modal-onboard').classList.add('show');
+}
+$('#onboard-go').addEventListener('click', () => {
+  $('#modal-onboard').classList.remove('show');
+  localStorage.setItem(ONBOARD_KEY, '1');
+});
+
+/* ---------- boot ---------- */
+applyCfgToUI();
+rebuildParticles();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
